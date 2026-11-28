@@ -143,6 +143,9 @@ function TimeInput({ label, value, onChange, disabled }) {
   );
 }
 function App() {
+  useEffect(() => {
+    document.getElementById("startup-message")?.remove();
+  }, []);
   const account = useAccount();
   const saved = account.loops;
   const [location, navigate] = useLocation();
