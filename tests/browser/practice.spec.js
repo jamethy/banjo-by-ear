@@ -1,6 +1,86 @@
 import { mockYouTube } from "../helpers/youtube.js";
 import { test, expect } from "@playwright/test";
 
+test("saved library nests large splits under their parent and keeps orphaned children accessible", async ({
+  page,
+}) => {
+  await mockYouTube(page);
+  const videoId = "dQw4w9WgXcQ";
+  const base = {
+    sourceKey: `youtube-${videoId}`,
+    kind: "youtube",
+    videoId,
+    title: "Banjo solo",
+    gap: 3,
+  };
+  const parent = { ...base, id: "solo", name: "Solo", start: 10, end: 62 };
+  const children = Array.from({ length: 52 }, (_, index) => ({
+    ...base,
+    id: `part-${index}`,
+    name: `Part ${index + 1}`,
+    parentId: parent.id,
+    splitGroup: "split",
+    splitIndex: index,
+    splitCount: 52,
+    start: 10 + index,
+    end: 11 + index,
+  }));
+  const intro = { ...base, id: "intro", name: "Intro", start: 1, end: 5 };
+  const orphan = {
+    ...base,
+    id: "orphan",
+    name: "Lost child",
+    parentId: "missing",
+    start: 65,
+    end: 67,
+  };
+  await page.goto("/");
+  await page.evaluate(
+    (items) => localStorage.setItem("slowfolk-loops", JSON.stringify(items)),
+    [parent, ...children.reverse(), intro, orphan],
+  );
+  await page.goto("/saved");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const group = page.getByRole("region", { name: "Banjo solo" });
+  await expect(
+    group.locator(".library-phrase > .saved-item .saved-open strong"),
+  ).toHaveText(["Intro", "Solo"]);
+  await expect(group.getByText("52 child phrases")).toBeVisible();
+  await expect(group.locator(".library-children .saved-item")).toHaveCount(0);
+  await expect(group.getByText("Children with a missing parent")).toBeVisible();
+  await expect(
+    group.getByRole("button", { name: /^Lost child/ }),
+  ).toBeVisible();
+  await group.getByRole("button", { name: "Show children of Solo" }).click();
+  await expect(group.locator(".library-children .saved-item")).toHaveCount(52);
+  await expect(
+    group.locator(".library-children .saved-open strong").first(),
+  ).toHaveText("Part 1");
+  await expect(
+    group.locator(".library-children .saved-open strong").last(),
+  ).toHaveText("Part 52");
+  await expect(
+    group.locator(".library-children .saved-open small").first(),
+  ).toContainText("Automatic");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await group.getByRole("button", { name: /^Part 1 / }).click();
+  await expect(page).toHaveURL(new RegExp(`/pr/${videoId}/part-0$`));
+  await expect(page.getByLabel("Phrase name")).toHaveValue("Part 1");
+  await page.goBack();
+  await expect(group.locator(".library-children .saved-item")).toHaveCount(52);
+  await group.getByRole("button", { name: "Delete Solo" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Delete this phrase?" }),
+  ).toContainText("52 child");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await group.getByRole("button", { name: "Hide children of Solo" }).click();
+  await expect(group.locator(".library-children .saved-item")).toHaveCount(0);
+});
+
 test("re-splitting replaces automatic children and keeps manual children", async ({
   page,
 }) => {

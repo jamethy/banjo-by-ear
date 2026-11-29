@@ -1389,6 +1389,33 @@ footer > span:last-child {
 .phrase-group .saved-open small {
   font-size: 11px;
 }
+.library-children-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 9px 0 0 38px;
+  color: #637650;
+  font-size: 11px;
+}
+.library-children-toggle:hover {
+  text-decoration: underline;
+}
+.library-children {
+  margin: 10px 0 0 14px;
+  padding-left: 20px;
+  border-left: 2px solid #e4e7da;
+}
+.library-children .saved-item {
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.library-orphans {
+  margin-top: 20px;
+}
+.library-orphans > p {
+  color: #7f8e6e;
+  font-size: 11px;
+}
 .saved-item > .icon-button {
   flex-shrink: 0;
 }

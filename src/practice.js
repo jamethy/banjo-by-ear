@@ -70,6 +70,27 @@ export function groupPhrases(items, links = []) {
     ),
   }));
 }
+export function nestPhrases(items) {
+  const sorted = [...items].sort(
+    (a, b) => a.start - b.start || a.name.localeCompare(b.name),
+  );
+  const parents = sorted.filter((item) => !item.parentId);
+  const childrenByParent = new Map(parents.map((item) => [item.id, []]));
+  const orphans = [];
+  for (const item of sorted) {
+    if (!item.parentId) continue;
+    const children = childrenByParent.get(item.parentId);
+    if (children) children.push(item);
+    else orphans.push(item);
+  }
+  return {
+    parents: parents.map((item) => ({
+      item,
+      children: childrenByParent.get(item.id),
+    })),
+    orphans,
+  };
+}
 export function readSaved() {
   try {
     const saved = JSON.parse(localStorage.getItem("slowfolk-loops") || "[]");

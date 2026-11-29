@@ -6,8 +6,29 @@ import {
   formatTime,
   loopBounds,
   bufferedBounds,
+  nestPhrases,
   shouldRepeat,
 } from "../src/practice.js";
+
+test("nests children in time order while retaining missing-parent records", () => {
+  const result = nestPhrases([
+    { id: "c2", parentId: "p", name: "Second", start: 8 },
+    { id: "p", name: "Solo", start: 2 },
+    { id: "orphan", parentId: "missing", name: "Lost", start: 1 },
+    { id: "c1", parentId: "p", name: "First", start: 3 },
+  ]);
+  assert.deepEqual(
+    result.parents.map(({ item, children }) => [
+      item.id,
+      children.map((child) => child.id),
+    ]),
+    [["p", ["c1", "c2"]]],
+  );
+  assert.deepEqual(
+    result.orphans.map((item) => item.id),
+    ["orphan"],
+  );
+});
 
 test("buffer extends playback without exceeding the source", () => {
   assert.deepEqual(bufferedBounds(5, 10, 2, 20), [3, 12]);

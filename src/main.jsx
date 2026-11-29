@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowRight,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   AudioLines,
@@ -49,6 +50,7 @@ import {
   clamp,
   formatTime,
   groupPhrases,
+  nestPhrases,
   loopBounds,
   parseTime,
   youtubeId,
@@ -168,6 +170,7 @@ function App() {
   const [childFirst, setChildFirst] = useState("");
   const [childLast, setChildLast] = useState("");
   const [childRange, setChildRange] = useState(null);
+  const [expandedParents, setExpandedParents] = useState(() => new Set());
   const phrasePanel = useRef(null);
   const writeLocation = (path, options) => {
     handledLocation.current = navigate(path, options);
@@ -802,7 +805,7 @@ function App() {
     left: `${clamp(((childRange?.start ?? start) - windowStart) / windowLength, 0, 1) * 100}%`,
     width: `${Math.max(0, clamp(((childRange?.end ?? end) - windowStart) / windowLength, 0, 1) - clamp(((childRange?.start ?? start) - windowStart) / windowLength, 0, 1)) * 100}%`,
   };
-  const phraseList = (items) =>
+  const phraseList = (items, { showParent = true } = {}) =>
     items.length ? (
       items.map((item) => (
         <div
@@ -817,7 +820,9 @@ function App() {
               <strong>{item.name}</strong>
               <small>
                 {formatTime(item.start, true)} – {formatTime(item.end, true)}
-                {item.parentId &&
+                {item.splitGroup && " · Automatic"}
+                {showParent &&
+                  item.parentId &&
                   ` · Child of ${saved.find((parent) => parent.id === item.parentId)?.name || "missing phrase"}`}
               </small>
             </span>
@@ -850,6 +855,57 @@ function App() {
         <small>Save a loop and make it your own.</small>
       </div>
     );
+  const libraryPhrases = (items) => {
+    const { parents, orphans } = nestPhrases(items);
+    return (
+      <>
+        {parents.map(({ item, children }) => {
+          const expanded = expandedParents.has(item.id);
+          return (
+            <div className="library-phrase" key={item.id}>
+              {phraseList([item])}
+              {children.length > 0 && (
+                <>
+                  <button
+                    className="library-children-toggle"
+                    aria-expanded={expanded}
+                    aria-label={`${expanded ? "Hide" : "Show"} children of ${item.name}`}
+                    onClick={() =>
+                      setExpandedParents((previous) => {
+                        const next = new Set(previous);
+                        if (next.has(item.id)) next.delete(item.id);
+                        else next.add(item.id);
+                        return next;
+                      })
+                    }
+                  >
+                    {expanded ? (
+                      <ChevronDown size={15} />
+                    ) : (
+                      <ChevronRight size={15} />
+                    )}
+                    {children.length}{" "}
+                    {children.length === 1 ? "child phrase" : "child phrases"}
+                  </button>
+                  {expanded && (
+                    <div className="library-children">
+                      {phraseList(children, { showParent: false })}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          );
+        })}
+        {orphans.length > 0 && (
+          <div className="library-orphans">
+            <p>Children with a missing parent</p>
+            {phraseList(orphans)}
+          </div>
+        )}
+      </>
+    );
+  };
 
   return (
     <div className="app-shell">
@@ -1023,7 +1079,7 @@ function App() {
                           </p>
                         </div>
                       </div>
-                      {phraseList(group.items)}
+                      {libraryPhrases(group.items)}
                     </section>
                   ))
                 : phraseList([])}
