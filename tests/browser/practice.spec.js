@@ -1,6 +1,43 @@
 import { mockYouTube } from "../helpers/youtube.js";
 import { test, expect } from "@playwright/test";
 
+test("re-splitting replaces automatic children and keeps manual children", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Save this phrase" }).click();
+  await page.getByLabel("Phrase name").fill("Solo");
+  await page.getByRole("button", { name: "Save phrase", exact: true }).click();
+  await page.getByRole("button", { name: "Add child phrase" }).click();
+  await page.getByLabel("Child phrase name").fill("Manual");
+  await page.getByRole("button", { name: "Save child phrase" }).click();
+  await page
+    .getByRole("button", { name: "Split parent into equal parts" })
+    .click();
+  await page.getByLabel("Number of parts").fill("2");
+  await page.getByRole("button", { name: "Create child phrases" }).click();
+  await expect(page.locator(".child-list button")).toHaveCount(3);
+  await page
+    .getByRole("button", { name: "Split parent into equal parts" })
+    .click();
+  await page.getByLabel("Number of parts").fill("3");
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByRole("button", { name: "Replace automatic split" }).click();
+  await expect(page.locator(".child-list button")).toHaveCount(3);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Replace automatic split" }).click();
+  await expect(page.locator(".child-list button")).toHaveCount(4);
+  const children = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("slowfolk-loops")).filter(
+      (item) => item.parentId,
+    ),
+  );
+  expect(children.filter((item) => item.splitGroup)).toHaveLength(3);
+  expect(
+    children.filter((item) => !item.splitGroup).map((item) => item.name),
+  ).toEqual(["Manual"]);
+});
+
 test("automatic splits follow their parent until converted", async ({
   page,
 }) => {
@@ -36,7 +73,7 @@ test("automatic splits follow their parent until converted", async ({
     ]);
   await page
     .locator(".child-list button")
-    .filter({ hasText: "Part 2" })
+    .filter({ hasText: "Part 1" })
     .click();
   await page
     .getByRole("button", { name: "Make this split adjustable" })

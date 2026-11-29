@@ -437,6 +437,14 @@ function App() {
       );
       return;
     }
+    const oldSplit = childPhrases.filter((child) => child.splitGroup);
+    if (
+      oldSplit.length &&
+      !window.confirm(
+        `Replace ${oldSplit.length} automatic child ${oldSplit.length === 1 ? "phrase" : "phrases"} with ${count} new ${count === 1 ? "part" : "parts"}? Manual and converted children will be kept.`,
+      )
+    )
+      return;
     const {
       id,
       name,
@@ -454,7 +462,7 @@ function App() {
     const children = Array.from({ length: count }, (_, index) => ({
       ...sourceFields,
       id: newId(),
-      name: `Part ${childPhrases.length + index + 1}`,
+      name: `Part ${index + 1}`,
       parentId: parent.id,
       start: parent.start + (length * index) / count,
       end: parent.start + (length * (index + 1)) / count,
@@ -465,7 +473,15 @@ function App() {
     setSavingPhrase(true);
     setChildError("");
     try {
-      await account.updatePhrases({ save: children });
+      await account.updatePhrases({
+        save: children,
+        remove: oldSplit.map((child) => child.id),
+      });
+      setChildRange(null);
+      setChildFirst("");
+      setChildLast("");
+      if (oldSplit.some((child) => child.id === selectedPhrase?.id))
+        openPhrase(parent);
       setModal(null);
       notify(`${count} child ${count === 1 ? "phrase" : "phrases"} added.`);
     } catch {
@@ -1872,7 +1888,7 @@ function App() {
                                 end: last.end,
                               });
                               setLoop(true);
-                                player.seek(Math.max(0, first.start - buffer));
+                              player.seek(Math.max(0, first.start - buffer));
                             }}
                           >
                             Loop selected children
@@ -2140,9 +2156,9 @@ function App() {
       {modal === "split" && parentPhrase && (
         <Modal title="Split into child phrases" close={() => setModal(null)}>
           <p className="modal-copy">
-            Add equal parts across “{parentPhrase.name}”. Existing children will
-            stay. The new parts will follow the parent until you make the split
-            adjustable.
+            Split “{parentPhrase.name}” into equal parts. Existing automatic
+            splits will be replaced; manual and adjustable children will stay.
+            The new parts follow the parent until you make them adjustable.
           </p>
           <form onSubmit={createSplit}>
             <label className="dialog-label" htmlFor="split-count">
@@ -2169,7 +2185,11 @@ function App() {
               type="submit"
               disabled={savingPhrase || !account.ready}
             >
-              {savingPhrase ? "Saving…" : "Create child phrases"}
+              {savingPhrase
+                ? "Saving…"
+                : childPhrases.some((child) => child.splitGroup)
+                  ? "Replace automatic split"
+                  : "Create child phrases"}
             </button>
           </form>
         </Modal>
