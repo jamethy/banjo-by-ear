@@ -9,7 +9,7 @@ service cloud.firestore {
       allow read, delete: if owner(uid);
       allow create, update: if owner(uid)
         && request.resource.data.keys().hasAll(['id','name','sourceKey','kind','title','start','end','gap'])
-        && request.resource.data.keys().hasOnly(['id','name','sourceKey','kind','videoId','title','start','end','speed','gap'])
+        && request.resource.data.keys().hasOnly(['id','name','sourceKey','kind','videoId','title','start','end','speed','gap','parentId','splitGroup','splitIndex','splitCount'])
         && request.resource.data.id == id && text(id, 128)
         && text(request.resource.data.name, 200)
         && text(request.resource.data.sourceKey, 1024)
@@ -20,6 +20,9 @@ service cloud.firestore {
         && range(request.resource.data.start, 0, 604800)
         && range(request.resource.data.end, 0, 604800)
         && request.resource.data.end > request.resource.data.start
+        && (!('parentId' in request.resource.data) || (text(request.resource.data.parentId, 128) && request.resource.data.parentId != id))
+        && ((!('splitGroup' in request.resource.data) && !('splitIndex' in request.resource.data) && !('splitCount' in request.resource.data))
+          || ('parentId' in request.resource.data && text(request.resource.data.splitGroup, 128) && request.resource.data.splitIndex is int && request.resource.data.splitCount is int && request.resource.data.splitCount >= 1 && request.resource.data.splitCount <= 100 && request.resource.data.splitIndex >= 0 && request.resource.data.splitIndex < request.resource.data.splitCount))
         && (!('speed' in request.resource.data) || speed(request.resource.data.speed)) && range(request.resource.data.gap, 0, 60);
     }
     match /users/{uid}/links/{id} {

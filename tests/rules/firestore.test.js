@@ -95,6 +95,26 @@ test("loop rules reject invalid bounds, unexpected fields and unsafe links", asy
   );
   const { speed, ...withoutSpeed } = loop;
   await assertSucceeds(setDoc(ref, withoutSpeed));
+  await assertSucceeds(
+    setDoc(ref, {
+      ...loop,
+      parentId: "parent",
+      splitGroup: "group",
+      splitIndex: 0,
+      splitCount: 2,
+    }),
+  );
+  await assertFails(setDoc(ref, { ...loop, parentId: "phrase" }));
+  await assertFails(
+    setDoc(ref, {
+      ...loop,
+      parentId: "parent",
+      splitGroup: "group",
+      splitIndex: 2,
+      splitCount: 2,
+    }),
+  );
+  await assertFails(setDoc(ref, { ...loop, splitGroup: "group" }));
   await assertFails(
     setDoc(doc(db, "users/alice/links/invalid"), {
       id: "invalid",

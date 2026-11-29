@@ -28,7 +28,7 @@ Implemented; manual buffer and gap checks remain. The deployed Firestore rules d
 
 ## 4. One-level child phrase model
 
-Not yet implemented. This and the following child-phrase pieces are the next work.
+Implemented: one-level parent and split metadata, atomic guest/cloud updates, parent cropping, and parent deletion. Manual children outside the new parent bounds (or reduced below the player's 0.3-second minimum) are deleted only after confirmation; automatic splits block parent edits that would make a part shorter than 0.3 seconds. The rules changes are local and must be deployed before signed-in child records can be saved.
 
 - Design a backward-compatible parent relationship for existing guest and cloud records, retaining individual phrase IDs and bookmark URLs. A parent may have children; a child may not have children. Account switches must clear private state.
 - Define an atomic or recoverable update strategy for parent/children, including cloud failures. When a parent is cropped, crop manual children to the new bounds; determine how to handle children entirely outside the new bounds with clear user feedback. Auto-split children adjust with their parent. Deleting a parent deletes its children after a clear confirmation.
@@ -37,14 +37,18 @@ Not yet implemented. This and the following child-phrase pieces are the next wor
 
 ## 5. Child editing and progressive playback
 
+Implemented with a child list, neighbor snap controls, and From/Through selection; selecting a range prepares it for playback and does not change the saved boundaries. Manual usability testing remains.
+
 - Add manual children inside a parent, show their order, and make adjacent non-overlapping boundaries easy to achieve: highlight neighbors and offer snapping without requiring adjacency. Clamp child edits to the parent.
 - Allow selection of consecutive children, playing continuously from the first selected start through the last selected end (including any gaps). Individual children have bookmarkable URLs; the temporary multi-child selection need not have one. Gap remains phrase-specific.
 - Local check: make adjacent, gapped, and overlapping children; test snapping, first + second + third playback, loop and buffer behavior, and navigation.
 
 ## 6. Automatic splits
 
+Implemented. Conversion applies to the entire split group, preserving IDs; existing children remain alongside a new split. Manual usability testing remains.
+
 - A user explicitly requests an integer count; add equally spaced children alongside existing children. Preserve enough information to update each generated group when the parent bounds change.
-- Generated children remain linked to the split until the user presses a button to convert them to adjustable children. Define and clearly communicate whether conversion applies to one child or the whole split group before implementation; maintain stable IDs and avoid rounding drift.
+- Generated children remain linked to the split until the user presses a button to convert the entire split group to adjustable children. Maintain stable IDs and avoid rounding drift.
 - Local check: split into ten, split again alongside existing children, change parent boundaries, convert and manually adjust, then reload and repeat with a signed-in account.
 
 ## Verification and release

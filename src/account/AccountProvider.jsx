@@ -250,6 +250,33 @@ function AccountData({ session, authError, setAuthError, children }) {
     localRef.current[kind] = next;
     ({ loops: setLoops, links: setLinks })[kind](next);
   };
+  const updatePhrases = async ({ save = [], remove = [] }) => {
+    checkOwner();
+    if (!ready) throw new Error("Wait for your account library to load.");
+    if (save.length + remove.length > 450)
+      throw new Error("Too many phrases to update at once.");
+    if (uid) {
+      const batch = writeBatch(db);
+      save.forEach((item) =>
+        batch.set(reference("loops", item.id), cleanRecord(item)),
+      );
+      remove.forEach((id) => batch.delete(reference("loops", id)));
+      return track(batch.commit());
+    }
+    const changed = new Set([...remove, ...save.map((item) => item.id)]);
+    const next = [
+      ...localRef.current.loops.filter((item) => !changed.has(item.id)),
+      ...save,
+    ];
+    try {
+      localStorage.setItem("slowfolk-loops", JSON.stringify(next));
+      localRef.current.loops = next;
+      setLoops(next);
+    } catch (failure) {
+      setError("Browser storage is unavailable. Phrases could not be saved.");
+      throw failure;
+    }
+  };
   const flushPreferences = () => {
     clearTimeout(timer.current);
     const patch = updates.current;
@@ -428,6 +455,7 @@ function AccountData({ session, authError, setAuthError, children }) {
         importLocal,
         save,
         remove,
+        updatePhrases,
         retry: () => {
           setAuthError("");
           setRetry((n) => n + 1);

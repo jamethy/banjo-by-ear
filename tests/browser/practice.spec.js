@@ -1,6 +1,171 @@
 import { mockYouTube } from "../helpers/youtube.js";
 import { test, expect } from "@playwright/test";
 
+test("automatic splits follow their parent until converted", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Save this phrase" }).click();
+  await page.getByLabel("Phrase name").fill("Solo");
+  await page.getByRole("button", { name: "Save phrase", exact: true }).click();
+  await page.getByRole("button", { name: "Add child phrase" }).click();
+  await page.getByLabel("Child phrase name").fill("Manual");
+  await page.getByRole("button", { name: "Save child phrase" }).click();
+  await page
+    .getByRole("button", { name: "Split parent into equal parts" })
+    .click();
+  await page.getByLabel("Number of parts").fill("2");
+  await page.getByRole("button", { name: "Create child phrases" }).click();
+  await expect(page.locator(".child-list button")).toHaveCount(3);
+  await page.getByRole("button", { name: "← Solo" }).click();
+  await page.getByLabel("END", { exact: true }).fill("0:07.0");
+  await page.getByLabel("END", { exact: true }).press("Tab");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        JSON.parse(localStorage.getItem("slowfolk-loops"))
+          .filter((item) => item.splitGroup)
+          .map(({ start, end }) => [start, end])
+          .sort((a, b) => a[0] - b[0]),
+      ),
+    )
+    .toEqual([
+      [3, 5],
+      [5, 7],
+    ]);
+  await page
+    .locator(".child-list button")
+    .filter({ hasText: "Part 2" })
+    .click();
+  await page
+    .getByRole("button", { name: "Make this split adjustable" })
+    .click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("slowfolk-loops")).filter(
+            (item) => item.splitGroup,
+          ).length,
+      ),
+    )
+    .toBe(0);
+  await page.getByLabel("END", { exact: true }).fill("0:04.5");
+  await page.getByLabel("END", { exact: true }).press("Tab");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(
+    page.getByRole("button", { name: "Save changes" }),
+  ).toBeDisabled();
+});
+
+test("creates children, snaps to a neighbor, and selects a consecutive range", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Save this phrase" }).click();
+  await page.getByLabel("Phrase name").fill("Solo");
+  await page.getByRole("button", { name: "Save phrase", exact: true }).click();
+  await page.getByRole("button", { name: "Add child phrase" }).click();
+  await page.getByLabel("Child phrase name").fill("First measure");
+  await page.getByLabel("Child end").fill("0:05.0");
+  await page.getByLabel("Child end").press("Tab");
+  await page.getByRole("button", { name: "Save child phrase" }).click();
+  await page.getByRole("button", { name: "Add child phrase" }).click();
+  await expect(page.getByLabel("Child start")).toHaveValue("0:05.0");
+  await page.getByLabel("Child phrase name").fill("Second measure");
+  await page.getByRole("button", { name: "Save child phrase" }).click();
+  await expect(page.locator(".child-list button")).toHaveCount(2);
+  await page.getByLabel("START", { exact: true }).fill("0:05.5");
+  await page.getByLabel("START", { exact: true }).press("Tab");
+  await page
+    .getByRole("button", { name: /Snap start to First measure/ })
+    .click();
+  await expect(page.getByLabel("START", { exact: true })).toHaveValue("0:05.0");
+  await page.getByRole("button", { name: "Loop selected children" }).click();
+  await expect(
+    page.getByText(/Looping selected children: 0:03.0 – 0:09.0/),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Play recording" }).click();
+  expect(
+    await page.locator("audio").evaluate((audio) => audio.currentTime),
+  ).toBeGreaterThanOrEqual(3);
+  await page.getByRole("button", { name: "Pause playback" }).click();
+  await page.reload();
+  await page
+    .getByRole("button", { name: /^Second measure/ })
+    .first()
+    .click();
+  await expect(page.locator(".child-list button")).toHaveCount(2);
+});
+
+test("cropping and deleting a parent updates its children together", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const base = {
+      sourceKey: "demo-forward-roll",
+      kind: "demo",
+      title: "A little forward roll",
+      gap: 3,
+    };
+    localStorage.setItem(
+      "slowfolk-loops",
+      JSON.stringify([
+        { ...base, id: "parent", name: "Solo", start: 3, end: 9 },
+        {
+          ...base,
+          id: "child1",
+          parentId: "parent",
+          name: "First",
+          start: 3,
+          end: 5,
+        },
+        {
+          ...base,
+          id: "child2",
+          parentId: "parent",
+          name: "Second",
+          start: 5,
+          end: 9,
+        },
+      ]),
+    );
+  });
+  await page.reload();
+  await page.getByRole("button", { name: /^Solo/ }).click();
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.getByLabel("START", { exact: true }).fill("0:06.0");
+  await page.getByLabel("START", { exact: true }).press("Tab");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => JSON.parse(localStorage.getItem("slowfolk-loops"))),
+    )
+    .toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "parent", start: 6 }),
+        expect.objectContaining({ id: "child2", start: 6 }),
+      ]),
+    );
+  expect(
+    await page.evaluate(() =>
+      JSON.parse(localStorage.getItem("slowfolk-loops")).map((item) => item.id),
+    ),
+  ).not.toContain("child1");
+  await page.getByRole("button", { name: "Delete Solo" }).click();
+  await expect(page.getByRole("dialog")).toContainText("1 child");
+  await page
+    .getByRole("button", { name: "Delete phrase", exact: true })
+    .click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => JSON.parse(localStorage.getItem("slowfolk-loops"))),
+    )
+    .toEqual([]);
+});
+
 test("copies the playback position, zooms, and edits the buffer", async ({
   page,
 }) => {

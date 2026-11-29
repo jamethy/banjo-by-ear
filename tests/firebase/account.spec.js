@@ -384,3 +384,34 @@ test("private phrase deep links resolve after sign-in and survive refresh", asyn
     await context.close();
   }
 });
+
+test("signed-in child phrases survive a direct-link refresh", async ({
+  page,
+}) => {
+  await mockYouTube(page);
+  await page.goto("/");
+  await login(page, "child-link@example.test");
+  await page
+    .getByLabel("YouTube video URL")
+    .fill("https://youtu.be/dQw4w9WgXcQ");
+  await page.getByRole("button", { name: "Load tune", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Play recording" }),
+  ).toBeEnabled();
+  await savePhrase(page, "Cloud solo");
+  await page.getByRole("button", { name: "Add child phrase" }).click();
+  await page.getByLabel("Child phrase name").fill("Cloud measure");
+  await page.getByRole("button", { name: "Save child phrase" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const childLink = page.url();
+  expect(new URL(childLink).pathname).toMatch(/^\/pr\/dQw4w9WgXcQ\/.+/);
+  await page.reload();
+  await expect(
+    page
+      .getByRole("region", { name: "Phrase settings" })
+      .getByLabel("Phrase name"),
+  ).toHaveValue("Cloud measure");
+  await expect(
+    page.getByRole("button", { name: "← Cloud solo" }),
+  ).toBeVisible();
+});

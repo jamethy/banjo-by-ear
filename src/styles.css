@@ -769,6 +769,55 @@ h1 {
   color: #707967;
   font-size: 11px;
 }
+.child-section {
+  border-top: 1px solid var(--line);
+  margin-top: 22px;
+  padding-top: 20px;
+}
+.child-list {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0;
+}
+.child-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  text-align: left;
+  border-radius: 4px;
+  background: #f5f5ee;
+  font-size: 11px;
+}
+.child-item.selected {
+  background: #edf0e5;
+  color: #546944;
+}
+.child-item small {
+  color: #879177;
+  white-space: nowrap;
+}
+.child-range-controls {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.child-range-controls label {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+  font-size: 10px;
+}
+.child-range-controls select {
+  width: 100%;
+  min-width: 0;
+}
+.child-snap {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
 .transport-left,
 .transport-right {
   display: flex;

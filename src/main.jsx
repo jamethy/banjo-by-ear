@@ -37,6 +37,7 @@ import useLocation from "./useLocation";
 import { practicePath } from "./routes";
 import Modal from "./Modal";
 import PhraseDialog from "./PhraseDialog";
+import { adjustChildren } from "./phraseChildren";
 import EarTraining from "./training/EarTraining";
 import AccountProvider, {
   useAccount,
@@ -159,6 +160,14 @@ function App() {
   const [selectedPhrase, setSelectedPhrase] = useState(null);
   const [phraseName, setPhraseName] = useState("");
   const [phraseError, setPhraseError] = useState("");
+  const [childName, setChildName] = useState("");
+  const [childStart, setChildStart] = useState(0);
+  const [childEnd, setChildEnd] = useState(0);
+  const [childError, setChildError] = useState("");
+  const [splitCount, setSplitCount] = useState("2");
+  const [childFirst, setChildFirst] = useState("");
+  const [childLast, setChildLast] = useState("");
+  const [childRange, setChildRange] = useState(null);
   const phrasePanel = useRef(null);
   const writeLocation = (path, options) => {
     handledLocation.current = navigate(path, options);
@@ -204,8 +213,8 @@ function App() {
     restore.current = null;
   };
   const player = usePlayer(source, {
-    start,
-    end,
+    start: childRange?.start ?? start,
+    end: childRange?.end ?? end,
     buffer,
     loop,
     speed,
@@ -223,7 +232,14 @@ function App() {
   const sourceLoops = saved
     .filter((item) => item.sourceKey === source?.key)
     .sort((a, b) => a.start - b.start || a.name.localeCompare(b.name));
+  const parentPhrase = selectedPhrase?.parentId
+    ? saved.find((item) => item.id === selectedPhrase.parentId)
+    : selectedPhrase;
+  const childPhrases = parentPhrase
+    ? sourceLoops.filter((item) => item.parentId === parentPhrase.id)
+    : [];
   const setRecording = (recording) => {
+    setChildRange(null);
     setZoom(1);
     setZoomCenter(0);
     setSelectedPhrase(null);
@@ -260,6 +276,7 @@ function App() {
   }, [toast]);
   const changeBounds = (a, b) => {
     if (!canSelect) return;
+    setChildRange(null);
     const [nextStart, nextEnd] = loopBounds(a, b, player.duration);
     setStart(nextStart);
     setEnd(nextEnd);
@@ -278,6 +295,7 @@ function App() {
     openVideo(id);
   };
   const openVideo = (id, videoTitle = "Your YouTube tune", write = true) => {
+    setChildRange(null);
     restore.current = null;
     setSelectedPhrase(null);
     setPhraseName("");
@@ -353,7 +371,129 @@ function App() {
       setSavingPhrase(false);
     }
   };
+  const createChild = async (event) => {
+    event.preventDefault();
+    if (savingPhrase || !parentPhrase || parentPhrase.parentId) return;
+    const parent = saved.find((item) => item.id === parentPhrase.id);
+    if (
+      !parent ||
+      childStart < parent.start ||
+      childEnd > parent.end ||
+      childEnd - childStart < 0.3 - 1e-9
+    ) {
+      setChildError(
+        "Choose a range of at least 0.3 seconds within the saved parent phrase.",
+      );
+      return;
+    }
+    if (!childName.trim())
+      return setChildError("Give this child phrase a name.");
+    const {
+      id,
+      name,
+      start: parentStart,
+      end: parentEnd,
+      parentId,
+      splitGroup,
+      splitIndex,
+      splitCount,
+      speed: oldSpeed,
+      ...sourceFields
+    } = parent;
+    const child = {
+      ...sourceFields,
+      id: newId(),
+      name: childName.trim(),
+      parentId: parent.id,
+      start: childStart,
+      end: childEnd,
+    };
+    setSavingPhrase(true);
+    setChildError("");
+    try {
+      await account.updatePhrases({ save: [child] });
+      openPhrase(child);
+      notify("Child phrase saved.");
+    } catch {
+      setChildError("This child phrase could not be saved. Please try again.");
+    } finally {
+      setSavingPhrase(false);
+    }
+  };
+  const createSplit = async (event) => {
+    event.preventDefault();
+    if (savingPhrase || !parentPhrase) return;
+    const parent = saved.find((item) => item.id === parentPhrase.id);
+    const count = Number(splitCount);
+    if (
+      !parent ||
+      !Number.isInteger(count) ||
+      count < 1 ||
+      count > 100 ||
+      (parent.end - parent.start) / count < 0.3 - 1e-9
+    ) {
+      setChildError(
+        "Choose a whole number from 1 to 100 that leaves at least 0.3 seconds per child.",
+      );
+      return;
+    }
+    const {
+      id,
+      name,
+      start: parentStart,
+      end: parentEnd,
+      parentId,
+      splitGroup,
+      splitIndex,
+      splitCount: oldCount,
+      speed: oldSpeed,
+      ...sourceFields
+    } = parent;
+    const group = newId(),
+      length = parent.end - parent.start;
+    const children = Array.from({ length: count }, (_, index) => ({
+      ...sourceFields,
+      id: newId(),
+      name: `Part ${childPhrases.length + index + 1}`,
+      parentId: parent.id,
+      start: parent.start + (length * index) / count,
+      end: parent.start + (length * (index + 1)) / count,
+      splitGroup: group,
+      splitIndex: index,
+      splitCount: count,
+    }));
+    setSavingPhrase(true);
+    setChildError("");
+    try {
+      await account.updatePhrases({ save: children });
+      setModal(null);
+      notify(`${count} child ${count === 1 ? "phrase" : "phrases"} added.`);
+    } catch {
+      setChildError("The split could not be saved. Please try again.");
+    } finally {
+      setSavingPhrase(false);
+    }
+  };
+  const convertSplit = async () => {
+    if (!selectedPhrase?.splitGroup || savingPhrase) return;
+    const children = childPhrases
+      .filter((item) => item.splitGroup === selectedPhrase.splitGroup)
+      .map(({ splitGroup, splitIndex, splitCount, ...item }) => item);
+    setSavingPhrase(true);
+    try {
+      await account.updatePhrases({ save: children });
+      setSelectedPhrase(children.find((item) => item.id === selectedPhrase.id));
+      notify("Split converted to adjustable child phrases.");
+    } catch {
+      setPhraseError("The split could not be converted. Please try again.");
+    } finally {
+      setSavingPhrase(false);
+    }
+  };
   const openPhrase = (item, { write = true, focusPanel = false } = {}) => {
+    setChildRange(null);
+    setChildFirst("");
+    setChildLast("");
     if (item.kind === "file" && source?.key !== item.sourceKey) {
       pendingFile.current = item;
       setGap(item.gap);
@@ -407,6 +547,20 @@ function App() {
   const saveChanges = async () => {
     if (!selectedPhrase || savingPhrase || !canSelect || !account.ready) return;
     if (!phraseName.trim()) return setPhraseError("Give this phrase a name.");
+    if (selectedPhrase.parentId) {
+      const parent = saved.find((item) => item.id === selectedPhrase.parentId);
+      if (!parent || start < parent.start || end > parent.end)
+        return setPhraseError(
+          "A child phrase must stay within its parent phrase.",
+        );
+      if (
+        selectedPhrase.splitGroup &&
+        (start !== selectedPhrase.start || end !== selectedPhrase.end)
+      )
+        return setPhraseError(
+          "Convert this automatic split to adjustable phrases before changing its boundaries.",
+        );
+    }
     if (!saved.some((item) => item.id === selectedPhrase.id))
       return setPhraseError(
         "This phrase was deleted. Save it as a new phrase to keep these settings.",
@@ -422,12 +576,28 @@ function App() {
     setSavingPhrase(true);
     setPhraseError("");
     try {
-      await account.save("loops", next);
+      const children = saved.filter((item) => item.parentId === next.id);
+      const changes = adjustChildren(next, children);
+      if (
+        changes.remove.length &&
+        !window.confirm(
+          `${changes.remove.length} child phrase(s) fall outside the new range or would be shorter than 0.3 seconds and will be deleted. Continue?`,
+        )
+      )
+        return;
+      await account.updatePhrases({
+        save: [next, ...changes.save],
+        remove: changes.remove,
+      });
       setSelectedPhrase(next);
       setPhraseName(next.name);
       notify("Phrase updated.");
-    } catch {
-      setPhraseError("Your changes could not be saved. Please try again.");
+    } catch (error) {
+      setPhraseError(
+        error.message?.startsWith("This phrase is too short")
+          ? error.message
+          : "Your changes could not be saved. Please try again.",
+      );
     } finally {
       setSavingPhrase(false);
     }
@@ -528,7 +698,7 @@ function App() {
         player.toggle();
       }
       if (e.key.toLowerCase() === "l") setLoop((v) => !v);
-      if (e.key.toLowerCase() === "r") player.seek(start);
+      if (e.key.toLowerCase() === "r") player.seek(childRange?.start ?? start);
       if (e.key === "[") changeBounds(player.position, end);
       if (e.key === "]") changeBounds(start, player.position);
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -586,8 +756,8 @@ function App() {
     drag.current = null;
   };
   const selectionStyle = {
-    left: `${clamp((start - windowStart) / windowLength, 0, 1) * 100}%`,
-    width: `${Math.max(0, clamp((end - windowStart) / windowLength, 0, 1) - clamp((start - windowStart) / windowLength, 0, 1)) * 100}%`,
+    left: `${clamp(((childRange?.start ?? start) - windowStart) / windowLength, 0, 1) * 100}%`,
+    width: `${Math.max(0, clamp(((childRange?.end ?? end) - windowStart) / windowLength, 0, 1) - clamp(((childRange?.start ?? start) - windowStart) / windowLength, 0, 1)) * 100}%`,
   };
   const phraseList = (items) =>
     items.length ? (
@@ -604,6 +774,8 @@ function App() {
               <strong>{item.name}</strong>
               <small>
                 {formatTime(item.start, true)} – {formatTime(item.end, true)}
+                {item.parentId &&
+                  ` · Child of ${saved.find((parent) => parent.id === item.parentId)?.name || "missing phrase"}`}
               </small>
             </span>
             <Play size={15} />
@@ -1067,6 +1239,7 @@ function App() {
                           className="loop-handle start-handle"
                           style={{
                             visibility:
+                              childRange ||
                               start < windowStart ||
                               start > windowStart + windowLength
                                 ? "hidden"
@@ -1090,6 +1263,7 @@ function App() {
                           className="loop-handle end-handle"
                           style={{
                             visibility:
+                              childRange ||
                               end < windowStart ||
                               end > windowStart + windowLength
                                 ? "hidden"
@@ -1192,7 +1366,9 @@ function App() {
                           className="icon-button"
                           aria-label="Return to loop start"
                           disabled={!ready}
-                          onClick={() => player.seek(start)}
+                          onClick={() =>
+                            player.seek(childRange?.start ?? start)
+                          }
                         >
                           <RotateCcw size={19} />
                         </button>
@@ -1570,6 +1746,241 @@ function App() {
                     <Plus size={16} />
                     {selectedPhrase ? "Save as new phrase" : "Save this phrase"}
                   </button>
+                  {parentPhrase && (
+                    <div className="child-section">
+                      <div className="section-heading">
+                        <h2>Child phrases</h2>
+                        <span className="count-badge">
+                          {childPhrases.length}
+                        </span>
+                      </div>
+                      {selectedPhrase?.parentId && (
+                        <button
+                          className="text-button"
+                          onClick={() => openPhrase(parentPhrase)}
+                        >
+                          ← {parentPhrase.name}
+                        </button>
+                      )}
+                      <p className="setting-note">
+                        Within {parentPhrase.name}:{" "}
+                        {formatTime(parentPhrase.start, true)} –{" "}
+                        {formatTime(parentPhrase.end, true)}
+                      </p>
+                      {childPhrases.length > 0 && (
+                        <>
+                          <div className="child-list">
+                            {childPhrases.map((child, index) => (
+                              <button
+                                key={child.id}
+                                className={
+                                  selectedPhrase?.id === child.id
+                                    ? "child-item selected"
+                                    : "child-item"
+                                }
+                                onClick={() => openPhrase(child)}
+                              >
+                                <span>
+                                  {index + 1}. {child.name}
+                                  {child.splitGroup && " · Auto"}
+                                </span>
+                                <small>
+                                  {formatTime(child.start, true)} –{" "}
+                                  {formatTime(child.end, true)}
+                                </small>
+                              </button>
+                            ))}
+                          </div>
+                          <div className="child-range-controls">
+                            <label>
+                              From{" "}
+                              <select
+                                value={childFirst || childPhrases[0].id}
+                                onChange={(e) => {
+                                  setChildRange(null);
+                                  setChildFirst(e.target.value);
+                                  const first = childPhrases.findIndex(
+                                    (item) => item.id === e.target.value,
+                                  );
+                                  const last = childPhrases.findIndex(
+                                    (item) =>
+                                      item.id ===
+                                      (childLast ||
+                                        childPhrases[childPhrases.length - 1]
+                                          .id),
+                                  );
+                                  if (first > last)
+                                    setChildLast(e.target.value);
+                                }}
+                              >
+                                {childPhrases.map((child) => (
+                                  <option key={child.id} value={child.id}>
+                                    {child.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label>
+                              Through{" "}
+                              <select
+                                value={
+                                  childLast ||
+                                  childPhrases[childPhrases.length - 1].id
+                                }
+                                onChange={(e) => {
+                                  setChildRange(null);
+                                  setChildLast(e.target.value);
+                                  const last = childPhrases.findIndex(
+                                    (item) => item.id === e.target.value,
+                                  );
+                                  const first = childPhrases.findIndex(
+                                    (item) =>
+                                      item.id ===
+                                      (childFirst || childPhrases[0].id),
+                                  );
+                                  if (last < first)
+                                    setChildFirst(e.target.value);
+                                }}
+                              >
+                                {childPhrases.map((child) => (
+                                  <option key={child.id} value={child.id}>
+                                    {child.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+                          <button
+                            className="text-button"
+                            onClick={() => {
+                              const first =
+                                childPhrases.find(
+                                  (item) =>
+                                    item.id ===
+                                    (childFirst || childPhrases[0].id),
+                                ) || childPhrases[0];
+                              const last =
+                                childPhrases.find(
+                                  (item) =>
+                                    item.id ===
+                                    (childLast ||
+                                      childPhrases[childPhrases.length - 1].id),
+                                ) || childPhrases[childPhrases.length - 1];
+                              player.pause();
+                              setChildRange({
+                                start: first.start,
+                                end: last.end,
+                              });
+                              setLoop(true);
+                                player.seek(Math.max(0, first.start - buffer));
+                            }}
+                          >
+                            Loop selected children
+                          </button>
+                          {childRange && (
+                            <p className="setting-note">
+                              Looping selected children:{" "}
+                              {formatTime(childRange.start, true)} –{" "}
+                              {formatTime(childRange.end, true)}. Press play to
+                              listen.{" "}
+                              <button
+                                className="text-button"
+                                onClick={() => {
+                                  player.pause();
+                                  setChildRange(null);
+                                }}
+                              >
+                                Clear
+                              </button>
+                            </p>
+                          )}
+                        </>
+                      )}
+                      <button
+                        className="save-button"
+                        disabled={!canSelect || !account.ready || savingPhrase}
+                        onClick={() => {
+                          const lastEnd = childPhrases.length
+                            ? childPhrases[childPhrases.length - 1].end
+                            : parentPhrase.start;
+                          const nextStart =
+                            parentPhrase.end - lastEnd >= 0.3
+                              ? lastEnd
+                              : parentPhrase.start;
+                          setChildStart(nextStart);
+                          setChildEnd(parentPhrase.end);
+                          setChildName(`Part ${childPhrases.length + 1}`);
+                          setChildError("");
+                          setModal("child");
+                        }}
+                      >
+                        <Plus size={16} /> Add child phrase
+                      </button>
+                      <button
+                        className="text-button"
+                        disabled={!canSelect || !account.ready || savingPhrase}
+                        onClick={() => {
+                          setSplitCount("2");
+                          setChildError("");
+                          setModal("split");
+                        }}
+                      >
+                        Split parent into equal parts
+                      </button>
+                      {selectedPhrase?.splitGroup && (
+                        <div className="child-snap">
+                          <p className="setting-note">
+                            This child belongs to an automatic split. Its
+                            boundaries follow the parent.
+                          </p>
+                          <button
+                            className="text-button"
+                            disabled={savingPhrase || !account.ready}
+                            onClick={convertSplit}
+                          >
+                            Make this split adjustable
+                          </button>
+                        </div>
+                      )}
+                      {selectedPhrase?.parentId &&
+                        !selectedPhrase.splitGroup &&
+                        (() => {
+                          const index = childPhrases.findIndex(
+                            (item) => item.id === selectedPhrase.id,
+                          );
+                          const previous = childPhrases[index - 1],
+                            next = childPhrases[index + 1];
+                          return (
+                            <div className="child-snap">
+                              {previous && (
+                                <button
+                                  className="text-button"
+                                  disabled={previous.end >= end}
+                                  onClick={() =>
+                                    changeBounds(previous.end, end)
+                                  }
+                                >
+                                  Snap start to {previous.name} end (
+                                  {formatTime(previous.end, true)})
+                                </button>
+                              )}
+                              {next && (
+                                <button
+                                  className="text-button"
+                                  disabled={next.start <= start}
+                                  onClick={() =>
+                                    changeBounds(start, next.start)
+                                  }
+                                >
+                                  Snap end to {next.name} start (
+                                  {formatTime(next.start, true)})
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
+                    </div>
+                  )}
                 </section>
                 <section className="card saved-card">
                   <div className="section-heading">
@@ -1636,7 +2047,11 @@ function App() {
           account={account}
           close={() => setPhraseAction(null)}
           onDeleted={() => {
-            if (selectedPhrase?.id === phraseAction.item.id) {
+            setChildRange(null);
+            if (
+              selectedPhrase?.id === phraseAction.item.id ||
+              selectedPhrase?.parentId === phraseAction.item.id
+            ) {
               setSelectedPhrase(null);
               setPhraseName("");
               setPhraseError("");
@@ -1671,6 +2086,90 @@ function App() {
             >
               {savingPhrase ? "Saving…" : "Save phrase"}
               <Check size={16} />
+            </button>
+          </form>
+        </Modal>
+      )}
+      {modal === "child" && parentPhrase && (
+        <Modal title="Add a child phrase" close={() => setModal(null)}>
+          <p className="modal-copy">
+            Inside “{parentPhrase.name}” ({formatTime(parentPhrase.start, true)}{" "}
+            – {formatTime(parentPhrase.end, true)}).
+          </p>
+          <form onSubmit={createChild}>
+            <label className="dialog-label" htmlFor="child-name">
+              Child phrase name
+            </label>
+            <input
+              id="child-name"
+              className="dialog-input"
+              autoFocus
+              maxLength={80}
+              required
+              value={childName}
+              onChange={(event) => setChildName(event.target.value)}
+            />
+            <div className="loop-times">
+              <TimeInput
+                label="Child start"
+                value={childStart}
+                onChange={setChildStart}
+              />
+              <span className="time-dash">—</span>
+              <TimeInput
+                label="Child end"
+                value={childEnd}
+                onChange={setChildEnd}
+              />
+            </div>
+            {childError && (
+              <p className="phrase-dialog-error" role="alert">
+                {childError}
+              </p>
+            )}
+            <button
+              className="primary modal-submit"
+              type="submit"
+              disabled={savingPhrase || !account.ready}
+            >
+              {savingPhrase ? "Saving…" : "Save child phrase"}
+            </button>
+          </form>
+        </Modal>
+      )}
+      {modal === "split" && parentPhrase && (
+        <Modal title="Split into child phrases" close={() => setModal(null)}>
+          <p className="modal-copy">
+            Add equal parts across “{parentPhrase.name}”. Existing children will
+            stay. The new parts will follow the parent until you make the split
+            adjustable.
+          </p>
+          <form onSubmit={createSplit}>
+            <label className="dialog-label" htmlFor="split-count">
+              Number of parts
+            </label>
+            <input
+              id="split-count"
+              className="dialog-input"
+              type="number"
+              min="1"
+              max="100"
+              step="1"
+              required
+              value={splitCount}
+              onChange={(event) => setSplitCount(event.target.value)}
+            />
+            {childError && (
+              <p className="phrase-dialog-error" role="alert">
+                {childError}
+              </p>
+            )}
+            <button
+              className="primary modal-submit"
+              type="submit"
+              disabled={savingPhrase || !account.ready}
+            >
+              {savingPhrase ? "Saving…" : "Create child phrases"}
             </button>
           </form>
         </Modal>
