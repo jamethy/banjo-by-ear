@@ -414,4 +414,13 @@ test("signed-in child phrases survive a direct-link refresh", async ({
   await expect(
     page.getByRole("button", { name: "← Cloud solo" }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Clear children" }).click();
+  await page
+    .getByRole("dialog", { name: "Clear child phrases?" })
+    .getByRole("button", { name: "Clear child phrases" })
+    .click();
+  await expect(page.getByLabel("Phrase name")).toHaveValue("Cloud solo");
+  await page.reload();
+  await expect(page.getByLabel("Phrase name")).toHaveValue("Cloud solo");
+  await expect(page.locator(".child-list button")).toHaveCount(0);
 });

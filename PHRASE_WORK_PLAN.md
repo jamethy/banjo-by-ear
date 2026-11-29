@@ -45,7 +45,7 @@ Implemented with a child list, neighbor snap controls, and From/Through selectio
 
 ## 6. Automatic splits
 
-Implemented. Conversion applies to the entire split group, preserving IDs. Re-splitting replaces existing automatic splits after confirmation and retains manual or converted children.
+Implemented. Conversion applies to the entire split group, preserving IDs, and requires confirmation. Re-splitting replaces existing automatic splits after confirmation and retains manual or converted children. Clear children removes all children of a parent after confirmation, while keeping the parent.
 
 - A user explicitly requests an integer count; replace existing automatic splits with equally spaced children after confirmation, preserving manual and converted children. Preserve enough information to update each generated group when the parent bounds change.
 - Generated children remain linked to the split until the user presses a button to convert the entire split group to adjustable children. Maintain stable IDs and avoid rounding drift.

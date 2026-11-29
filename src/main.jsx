@@ -495,6 +495,12 @@ function App() {
     const children = childPhrases
       .filter((item) => item.splitGroup === selectedPhrase.splitGroup)
       .map(({ splitGroup, splitIndex, splitCount, ...item }) => item);
+    if (
+      !window.confirm(
+        `Make all ${children.length} phrases in this split adjustable? They will no longer move automatically when the parent changes.`,
+      )
+    )
+      return;
     setSavingPhrase(true);
     try {
       await account.updatePhrases({ save: children });
@@ -502,6 +508,27 @@ function App() {
       notify("Split converted to adjustable child phrases.");
     } catch {
       setPhraseError("The split could not be converted. Please try again.");
+    } finally {
+      setSavingPhrase(false);
+    }
+  };
+  const clearChildren = async () => {
+    if (!parentPhrase || !childPhrases.length || savingPhrase || !account.ready)
+      return;
+    const childIds = childPhrases.map((item) => item.id);
+    setSavingPhrase(true);
+    setChildError("");
+    try {
+      await account.updatePhrases({ remove: childIds });
+      player.pause();
+      setChildRange(null);
+      setChildFirst("");
+      setChildLast("");
+      setModal(null);
+      if (childIds.includes(selectedPhrase?.id)) openPhrase(parentPhrase);
+      notify("Child phrases cleared.");
+    } catch {
+      setChildError("Child phrases could not be cleared. Please try again.");
     } finally {
       setSavingPhrase(false);
     }
@@ -1943,6 +1970,18 @@ function App() {
                       >
                         Split parent into equal parts
                       </button>
+                      {childPhrases.length > 0 && (
+                        <button
+                          className="text-button"
+                          disabled={!account.ready || savingPhrase}
+                          onClick={() => {
+                            setChildError("");
+                            setModal("clear-children");
+                          }}
+                        >
+                          Clear children
+                        </button>
+                      )}
                       {selectedPhrase?.splitGroup && (
                         <div className="child-snap">
                           <p className="setting-note">
@@ -2192,6 +2231,43 @@ function App() {
                   : "Create child phrases"}
             </button>
           </form>
+        </Modal>
+      )}
+      {modal === "clear-children" && parentPhrase && (
+        <Modal
+          title="Clear child phrases?"
+          close={() => {
+            if (!savingPhrase) setModal(null);
+          }}
+        >
+          <p className="modal-copy">
+            Delete all {childPhrases.length} child{" "}
+            {childPhrases.length === 1 ? "phrase" : "phrases"} of “
+            {parentPhrase.name}”, including automatic and adjustable children?
+            The parent phrase will be kept. This cannot be undone.
+          </p>
+          {childError && (
+            <p className="phrase-dialog-error" role="alert">
+              {childError}
+            </p>
+          )}
+          <div className="phrase-dialog-actions">
+            <button
+              className="secondary-button"
+              autoFocus
+              disabled={savingPhrase}
+              onClick={() => setModal(null)}
+            >
+              Cancel
+            </button>
+            <button
+              className="primary phrase-confirm-delete"
+              disabled={savingPhrase || !account.ready}
+              onClick={clearChildren}
+            >
+              {savingPhrase ? "Clearing…" : "Clear child phrases"}
+            </button>
+          </div>
         </Modal>
       )}
       {modal === "shortcuts" && (

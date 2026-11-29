@@ -75,6 +75,19 @@ test("automatic splits follow their parent until converted", async ({
     .locator(".child-list button")
     .filter({ hasText: "Part 1" })
     .click();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page
+    .getByRole("button", { name: "Make this split adjustable" })
+    .click();
+  expect(
+    await page.evaluate(
+      () =>
+        JSON.parse(localStorage.getItem("slowfolk-loops")).filter(
+          (item) => item.splitGroup,
+        ).length,
+    ),
+  ).toBe(2);
+  page.once("dialog", (dialog) => dialog.accept());
   await page
     .getByRole("button", { name: "Make this split adjustable" })
     .click();
@@ -94,6 +107,33 @@ test("automatic splits follow their parent until converted", async ({
   await expect(
     page.getByRole("button", { name: "Save changes" }),
   ).toBeDisabled();
+});
+
+test("clearing children requires confirmation and preserves the parent", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Save this phrase" }).click();
+  await page.getByLabel("Phrase name").fill("Solo");
+  await page.getByRole("button", { name: "Save phrase", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Split parent into equal parts" })
+    .click();
+  await page.getByRole("button", { name: "Create child phrases" }).click();
+  await page.locator(".child-list button").first().click();
+  await page.getByRole("button", { name: "Clear children" }).click();
+  const dialog = page.getByRole("dialog", { name: "Clear child phrases?" });
+  await expect(dialog).toContainText("2 child phrases");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator(".child-list button")).toHaveCount(2);
+  await page.getByRole("button", { name: "Clear children" }).click();
+  await dialog.getByRole("button", { name: "Clear child phrases" }).click();
+  await expect(page.locator(".child-list button")).toHaveCount(0);
+  await expect(page.getByLabel("Phrase name")).toHaveValue("Solo");
+  const saved = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("slowfolk-loops")),
+  );
+  expect(saved.map((item) => item.name)).toEqual(["Solo"]);
 });
 
 test("creates children, snaps to a neighbor, and selects a consecutive range", async ({
