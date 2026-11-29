@@ -38,16 +38,16 @@ test("direct phrase links restore controls, save in place, and support history a
   await page.goto(`/pr/${videoId}/intro`);
   const panel = page.getByRole("region", { name: "Phrase settings" });
   await expect(panel.getByLabel("Phrase name")).toHaveValue("Opening roll");
-  await expect(page.getByLabel("START · A")).toHaveValue("0:02.0");
-  await expect(page.getByLabel("END · B")).toHaveValue("0:06.0");
+  await expect(page.getByLabel("START", { exact: true })).toHaveValue("0:02.0");
+  await expect(page.getByLabel("END", { exact: true })).toHaveValue("0:06.0");
   await expect(
-    page.getByRole("button", { name: "0.5×", exact: true }),
+    page.getByRole("button", { name: "0.75×", exact: true }),
   ).toHaveClass("chosen");
   await panel.getByLabel("Phrase name").fill("Opening roll revised");
-  await page.getByLabel("START · A").fill("0:03.2");
-  await page.getByLabel("START · A").press("Tab");
-  await page.getByLabel("END · B").fill("0:07.8");
-  await page.getByLabel("END · B").press("Tab");
+  await page.getByLabel("START", { exact: true }).fill("0:03.2");
+  await page.getByLabel("START", { exact: true }).press("Tab");
+  await page.getByLabel("END", { exact: true }).fill("0:07.8");
+  await page.getByLabel("END", { exact: true }).press("Tab");
   await page.getByRole("button", { name: "0.25×", exact: true }).click();
   await page.getByLabel("Pause between loops in seconds").fill("1");
   await panel.getByRole("button", { name: "Save changes" }).click();
@@ -61,13 +61,16 @@ test("direct phrase links restore controls, save in place, and support history a
     ),
   ).toBe(2);
   await page.getByRole("button", { name: /^Ending lick/ }).click();
+  await expect(
+    page.getByRole("button", { name: "0.25×", exact: true }),
+  ).toHaveClass("chosen");
   await expect(page).toHaveURL(new RegExp(`/pr/${videoId}/ending$`));
-  await expect(page.getByLabel("START · A")).toHaveValue("0:30.0");
+  await expect(page.getByLabel("START", { exact: true })).toHaveValue("0:30.0");
   await page.goBack();
   await expect(panel.getByLabel("Phrase name")).toHaveValue(
     "Opening roll revised",
   );
-  await expect(page.getByLabel("START · A")).toHaveValue("0:03.2");
+  await expect(page.getByLabel("START", { exact: true })).toHaveValue("0:03.2");
   await page.goForward();
   await expect(panel.getByLabel("Phrase name")).toHaveValue("Ending lick");
   await page.reload();

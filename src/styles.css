@@ -715,12 +715,59 @@ h1 {
   font-variant-numeric: tabular-nums;
   margin-top: 17px;
 }
+.timeline-zoom {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.timeline-zoom button {
+  display: flex;
+  align-items: center;
+  padding: 5px;
+  color: #848b78;
+  border-radius: 4px;
+}
+.timeline-zoom button:hover:not(:disabled) {
+  background: #eeeee6;
+}
+.timeline-zoom button:disabled {
+  opacity: 0.35;
+}
 .transport {
   padding: 21px 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  flex-wrap: wrap;
+}
+.transport-speed,
+.transport-buffer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #707967;
+  font-size: 10px;
+}
+.transport-speed .speed-options button {
+  flex: none;
+  padding: 7px;
+}
+.transport-buffer input {
+  width: 42px;
+}
+.buffer-unsynced {
+  color: #9a4d2e;
+  font-size: 11px;
+  flex-basis: 100%;
+}
+.current-position {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #707967;
+  font-size: 11px;
 }
 .transport-left,
 .transport-right {
@@ -806,6 +853,14 @@ h1 {
   font-weight: 500;
   color: #677458;
   margin-right: 3px;
+}
+.gap-progress {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: conic-gradient(currentColor var(--progress), transparent 0);
+  mask: radial-gradient(transparent 52%, #000 55%);
 }
 .status-icon {
   color: #889577;

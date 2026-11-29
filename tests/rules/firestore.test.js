@@ -93,6 +93,8 @@ test("loop rules reject invalid bounds, unexpected fields and unsafe links", asy
   await assertSucceeds(
     setDoc(ref, { ...loop, kind: "youtube", videoId: "dQw4w9WgXcQ" }),
   );
+  const { speed, ...withoutSpeed } = loop;
+  await assertSucceeds(setDoc(ref, withoutSpeed));
   await assertFails(
     setDoc(doc(db, "users/alice/links/invalid"), {
       id: "invalid",
@@ -106,10 +108,15 @@ test("settings enforce supported controls and merge individual changes", async (
   const ref = doc(db, "users/alice/settings/preferences");
   await assertSucceeds(setDoc(ref, { speed: 0.75, key: "F♯", mode: "notes" }));
   await assertSucceeds(
-    setDoc(ref, { gap: 6, volume: 0.4, loop: false }, { merge: true }),
+    setDoc(
+      ref,
+      { gap: 6, buffer: 2.5, volume: 0.4, loop: false },
+      { merge: true },
+    ),
   );
   for (const data of [
     { gap: -1 },
+    { buffer: 61 },
     { focus: 101 },
     { speed: 2 },
     { volume: 2 },

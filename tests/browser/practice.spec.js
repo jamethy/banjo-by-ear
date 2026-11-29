@@ -1,6 +1,43 @@
 import { mockYouTube } from "../helpers/youtube.js";
 import { test, expect } from "@playwright/test";
 
+test("copies the playback position, zooms, and edits the buffer", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    window.copiedPosition = "";
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.copiedPosition = text;
+        },
+      },
+    });
+  });
+  await page.locator("audio").evaluate((audio) => {
+    audio.currentTime = 4.2;
+  });
+  await page.getByRole("button", { name: "Copy current position" }).click();
+  expect(await page.evaluate(() => window.copiedPosition)).toBe("0:04.2");
+  await page
+    .getByLabel("START", { exact: true })
+    .fill(await page.evaluate(() => window.copiedPosition));
+  await page.getByLabel("START", { exact: true }).press("Tab");
+  await expect(page.getByLabel("START", { exact: true })).toHaveValue("0:04.2");
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await expect(page.getByRole("button", { name: "Zoom out" })).toBeEnabled();
+  await page.getByRole("button", { name: "Zoom out" }).click();
+  await expect(page.getByRole("button", { name: "Zoom out" })).toBeDisabled();
+  const buffer = page.getByLabel("Buffer", { exact: true });
+  await buffer.fill("2.5");
+  await buffer.blur();
+  await expect(buffer).toHaveValue("2.5");
+  await page.reload();
+  await expect(buffer).toHaveValue("2.5");
+});
+
 test("sample loops with a real silent gap, and pause cancels the restart", async ({
   page,
 }) => {
@@ -8,10 +45,10 @@ test("sample loops with a real silent gap, and pause cancels the restart", async
   await expect(
     page.getByRole("button", { name: "Play recording" }),
   ).toBeEnabled();
-  await page.getByLabel("START · A").fill("0:00.0");
-  await page.getByLabel("START · A").press("Tab");
-  await page.getByLabel("END · B").fill("0:00.6");
-  await page.getByLabel("END · B").press("Tab");
+  await page.getByLabel("START", { exact: true }).fill("0:00.0");
+  await page.getByLabel("START", { exact: true }).press("Tab");
+  await page.getByLabel("END", { exact: true }).fill("0:00.6");
+  await page.getByLabel("END", { exact: true }).press("Tab");
   await page.getByLabel("Pause between loops in seconds").fill("1");
   await page.getByRole("button", { name: "Play recording" }).click();
   await expect(page.locator(".your-turn")).toBeVisible();
@@ -45,7 +82,7 @@ test("saves phrases across reloads and restores their settings", async ({
   await expect(
     page.getByRole("button", { name: "0.5×", exact: true }),
   ).toHaveClass("chosen");
-  await expect(page.getByLabel("START · A")).toHaveValue("0:03.0");
+  await expect(page.getByLabel("START", { exact: true })).toHaveValue("0:03.0");
   await page.getByRole("button", { name: "Delete That tricky roll" }).click();
   const confirmation = page.getByRole("dialog", {
     name: "Delete this phrase?",
@@ -89,11 +126,11 @@ test("edits an existing phrase in the practice panel and restores changes after 
     .click();
   await expect(panel.getByLabel("Phrase name")).toHaveValue("First phrase");
   await panel.getByLabel("Phrase name").fill("Tricky ending");
-  await panel.getByLabel("START · A").fill("0:04.5");
-  await panel.getByLabel("START · A").press("Tab");
-  await panel.getByLabel("END · B").fill("0:08.2");
-  await panel.getByLabel("END · B").press("Tab");
-  await panel.getByRole("button", { name: "0.25×", exact: true }).click();
+  await panel.getByLabel("START", { exact: true }).fill("0:04.5");
+  await panel.getByLabel("START", { exact: true }).press("Tab");
+  await panel.getByLabel("END", { exact: true }).fill("0:08.2");
+  await panel.getByLabel("END", { exact: true }).press("Tab");
+  await page.getByRole("button", { name: "0.25×", exact: true }).click();
   await panel.getByLabel("Pause between loops in seconds").fill("2.5");
   await panel.getByRole("button", { name: "Save changes" }).click();
   await expect(
@@ -108,15 +145,14 @@ test("edits an existing phrase in the practice panel and restores changes after 
       name: "Tricky ending",
       start: 4.5,
       end: 8.2,
-      speed: 0.25,
       gap: 2.5,
     },
   ]);
   await page.reload();
   await page.getByRole("button", { name: /Saved phrases/ }).click();
   await page.getByRole("button", { name: /^Tricky ending/ }).click();
-  await expect(page.getByLabel("START · A")).toHaveValue("0:04.5");
-  await expect(page.getByLabel("END · B")).toHaveValue("0:08.2");
+  await expect(page.getByLabel("START", { exact: true })).toHaveValue("0:04.5");
+  await expect(page.getByLabel("END", { exact: true })).toHaveValue("0:08.2");
   await expect(
     page.getByRole("button", { name: "0.25×", exact: true }),
   ).toHaveClass("chosen");
@@ -256,8 +292,8 @@ test("uploads local audio, applies focus, and repeats without a gap", async ({
   ).toBeEnabled();
   await page.getByLabel("Banjo focus").fill("65");
   await expect(page.getByText("65%")).toBeVisible();
-  await page.getByLabel("END · B").fill("0:00.4");
-  await page.getByLabel("END · B").press("Tab");
+  await page.getByLabel("END", { exact: true }).fill("0:00.4");
+  await page.getByLabel("END", { exact: true }).press("Tab");
   await page.getByLabel("Pause between loops in seconds").fill("0");
   await page.getByRole("button", { name: "Play recording" }).click();
   await expect(page.locator(".repeat-count")).toHaveText("2 repeats", {
@@ -280,7 +316,7 @@ test("validates links, supports keyboard selection and remains usable on mobile"
   const handle = page.getByLabel("Loop start handle");
   await handle.focus();
   await handle.press("ArrowRight");
-  await expect(page.getByLabel("START · A")).toHaveValue("0:03.1");
+  await expect(page.getByLabel("START", { exact: true })).toHaveValue("0:03.1");
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(
     page.getByRole("heading", { name: "Find your own rhythm." }),
@@ -318,13 +354,13 @@ test("YouTube integration controls rate, repeats and survives library navigation
   ).toBeDisabled();
   await page.getByRole("button", { name: "0.5×", exact: true }).click();
   expect(await page.evaluate(() => window.testPlayer.rate)).toBe(0.5);
-  await page.getByLabel("END · B").fill("0:00.3");
-  await page.getByLabel("END · B").press("Tab");
+  await page.getByLabel("END", { exact: true }).fill("0:00.3");
+  await page.getByLabel("END", { exact: true }).press("Tab");
   await page.getByLabel("Pause between loops in seconds").fill("1");
   await page.getByRole("button", { name: "Play recording" }).click();
   await expect(page.locator(".your-turn")).toBeVisible();
   expect(await page.evaluate(() => window.testPlayer.playing)).toBe(false);
-  await expect(page.getByLabel("END · B")).toHaveValue("0:00.3");
+  await expect(page.getByLabel("END", { exact: true })).toHaveValue("0:00.3");
   await expect(page.locator(".repeat-count")).toHaveText("2 repeats", {
     timeout: 7000,
   });

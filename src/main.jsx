@@ -3,10 +3,13 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowRight,
+  ChevronLeft,
+  ChevronRight,
   AudioLines,
   Check,
   CircleHelp,
   Clock3,
+  Copy,
   Headphones,
   Keyboard,
   Link2,
@@ -26,6 +29,8 @@ import {
   Volume2,
   X,
   Youtube,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import usePlayer from "./usePlayer";
 import useLocation from "./useLocation";
@@ -163,11 +168,16 @@ function App() {
     [title, setTitle] = useState("A little forward roll");
   const [start, setStart] = useState(3),
     [end, setEnd] = useState(9);
+  const [zoom, setZoom] = useState(1);
+  const [zoomCenter, setZoomCenter] = useState(0);
   const [loop, setLoop] = usePreference("loop");
   const [speed, setSpeed] = usePreference("speed"),
+    [buffer, setBuffer] = usePreference("buffer"),
     [gap, setGap] = usePreference("gap"),
     [focus, setFocus] = usePreference("focus"),
     [volume, setVolume] = usePreference("volume");
+  const [bufferDraft, setBufferDraft] = useState(String(buffer));
+  useEffect(() => setBufferDraft(String(buffer)), [buffer]);
   const [url, setUrl] = useState(""),
     [urlError, setUrlError] = useState("");
   const [modal, setModal] = useState(null),
@@ -196,6 +206,7 @@ function App() {
   const player = usePlayer(source, {
     start,
     end,
+    buffer,
     loop,
     speed,
     gap,
@@ -209,8 +220,12 @@ function App() {
     isYouTube = source?.kind === "youtube";
   const canSelect = ready && player.duration > 0;
   const active = ["playing", "waiting"].includes(player.phase);
-  const sourceLoops = saved.filter((item) => item.sourceKey === source?.key);
+  const sourceLoops = saved
+    .filter((item) => item.sourceKey === source?.key)
+    .sort((a, b) => a.start - b.start || a.name.localeCompare(b.name));
   const setRecording = (recording) => {
+    setZoom(1);
+    setZoomCenter(0);
     setSelectedPhrase(null);
     setPhraseName("");
     setPhraseError("");
@@ -322,7 +337,6 @@ function App() {
       title,
       start,
       end,
-      speed,
       gap,
     };
     setSavingPhrase(true);
@@ -342,7 +356,6 @@ function App() {
   const openPhrase = (item, { write = true, focusPanel = false } = {}) => {
     if (item.kind === "file" && source?.key !== item.sourceKey) {
       pendingFile.current = item;
-      setSpeed(item.speed);
       setGap(item.gap);
       setLoop(true);
       notify(`Upload “${item.title}” again to use this phrase.`);
@@ -373,7 +386,6 @@ function App() {
     setSelectedPhrase(item);
     setPhraseName(item.name);
     setPhraseError("");
-    setSpeed(item.speed);
     setGap(item.gap);
     setLoop(true);
     setActiveNav("practice");
@@ -399,12 +411,12 @@ function App() {
       return setPhraseError(
         "This phrase was deleted. Save it as a new phrase to keep these settings.",
       );
+    const { speed: oldSpeed, ...phraseWithoutSpeed } = selectedPhrase;
     const next = {
-      ...selectedPhrase,
+      ...phraseWithoutSpeed,
       name: phraseName.trim(),
       start,
       end,
-      speed,
       gap,
     };
     setSavingPhrase(true);
@@ -425,7 +437,6 @@ function App() {
     (phraseName.trim() !== selectedPhrase.name ||
       start !== selectedPhrase.start ||
       end !== selectedPhrase.end ||
-      speed !== selectedPhrase.speed ||
       gap !== selectedPhrase.gap);
   const showSection = (view) => {
     if (view !== "practice") player.pause();
@@ -528,9 +539,21 @@ function App() {
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
   });
+  const windowLength = (player.duration || 24) / zoom;
+  const windowStart =
+    zoom === 1
+      ? 0
+      : clamp(
+          zoomCenter - windowLength / 2,
+          0,
+          Math.max(0, player.duration - windowLength),
+        );
   const pointerTime = (e) => {
     const box = waveformRef.current.getBoundingClientRect();
-    return clamp((e.clientX - box.left) / box.width, 0, 1) * player.duration;
+    return (
+      windowStart +
+      clamp((e.clientX - box.left) / box.width, 0, 1) * windowLength
+    );
   };
   const pointerDown = (e) => {
     if (!canSelect) return;
@@ -563,8 +586,8 @@ function App() {
     drag.current = null;
   };
   const selectionStyle = {
-    left: `${(start / (player.duration || 24)) * 100}%`,
-    width: `${((end - start) / (player.duration || 24)) * 100}%`,
+    left: `${clamp((start - windowStart) / windowLength, 0, 1) * 100}%`,
+    width: `${Math.max(0, clamp((end - windowStart) / windowLength, 0, 1) - clamp((start - windowStart) / windowLength, 0, 1)) * 100}%`,
   };
   const phraseList = (items) =>
     items.length ? (
@@ -580,8 +603,7 @@ function App() {
             <span>
               <strong>{item.name}</strong>
               <small>
-                {formatTime(item.start, true)} – {formatTime(item.end, true)} ·{" "}
-                {item.speed}×
+                {formatTime(item.start, true)} – {formatTime(item.end, true)}
               </small>
             </span>
             <Play size={15} />
@@ -1017,10 +1039,22 @@ function App() {
                       aria-label="Audio timeline: drag to select a loop"
                     >
                       <div className="wave-bars" aria-hidden="true">
-                        {(player.peaks.length
-                          ? player.peaks
-                          : Array.from({ length: 160 }, () => 0.22)
-                        ).map((peak, i) => (
+                        {(() => {
+                          const bars = player.peaks.length
+                            ? player.peaks
+                            : Array.from({ length: 160 }, () => 0.22);
+                          return bars.slice(
+                            Math.floor(
+                              (windowStart / (player.duration || 24)) *
+                                bars.length,
+                            ),
+                            Math.ceil(
+                              ((windowStart + windowLength) /
+                                (player.duration || 24)) *
+                                bars.length,
+                            ),
+                          );
+                        })().map((peak, i) => (
                           <i
                             key={i}
                             style={{ height: `${Math.max(7, peak * 81)}%` }}
@@ -1031,6 +1065,13 @@ function App() {
                         <button
                           data-edge="start"
                           className="loop-handle start-handle"
+                          style={{
+                            visibility:
+                              start < windowStart ||
+                              start > windowStart + windowLength
+                                ? "hidden"
+                                : "visible",
+                          }}
                           aria-label="Loop start handle"
                           onKeyDown={(e) => {
                             if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
@@ -1042,11 +1083,18 @@ function App() {
                             }
                           }}
                         >
-                          <span data-edge="start">A</span>
+                          <span data-edge="start" />
                         </button>
                         <button
                           data-edge="end"
                           className="loop-handle end-handle"
+                          style={{
+                            visibility:
+                              end < windowStart ||
+                              end > windowStart + windowLength
+                                ? "hidden"
+                                : "visible",
+                          }}
                           aria-label="Loop end handle"
                           onKeyDown={(e) => {
                             if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
@@ -1058,13 +1106,18 @@ function App() {
                             }
                           }}
                         >
-                          <span data-edge="end">B</span>
+                          <span data-edge="end" />
                         </button>
                       </div>
                       <div
                         className="playhead"
                         style={{
-                          left: `${(player.position / (player.duration || 24)) * 100}%`,
+                          left: `${((player.position - windowStart) / windowLength) * 100}%`,
+                          visibility:
+                            player.position < windowStart ||
+                            player.position > windowStart + windowLength
+                              ? "hidden"
+                              : "visible",
                         }}
                       >
                         <span />
@@ -1073,9 +1126,65 @@ function App() {
                     <div className="timeline-ticks">
                       {Array.from({ length: 7 }, (_, i) => (
                         <span key={i}>
-                          {formatTime(((player.duration || 24) * i) / 6)}
+                          {formatTime(windowStart + (windowLength * i) / 6)}
                         </span>
                       ))}
+                    </div>
+                    <div
+                      className="timeline-zoom"
+                      aria-label="Timeline zoom controls"
+                    >
+                      <button
+                        aria-label="Earlier"
+                        title="Earlier"
+                        disabled={!canSelect || zoom === 1}
+                        onClick={() =>
+                          setZoomCenter(
+                            clamp(
+                              zoomCenter - windowLength / 2,
+                              0,
+                              player.duration,
+                            ),
+                          )
+                        }
+                      >
+                        <ChevronLeft size={17} />
+                      </button>
+                      <button
+                        aria-label="Zoom out"
+                        title="Zoom out"
+                        disabled={!canSelect || zoom === 1}
+                        onClick={() => setZoom(Math.max(1, zoom / 2))}
+                      >
+                        <ZoomOut size={17} />
+                      </button>
+                      <button
+                        aria-label="Zoom in"
+                        title="Zoom in"
+                        disabled={!canSelect || zoom >= 128}
+                        onClick={() => {
+                          if (zoom === 1) setZoomCenter((start + end) / 2);
+                          setZoom(Math.min(128, zoom * 2));
+                        }}
+                      >
+                        <ZoomIn size={17} />
+                      </button>
+                      <button
+                        aria-label="Later"
+                        title="Later"
+                        disabled={!canSelect || zoom === 1}
+                        onClick={() =>
+                          setZoomCenter(
+                            clamp(
+                              zoomCenter + windowLength / 2,
+                              0,
+                              player.duration,
+                            ),
+                          )
+                        }
+                      >
+                        <ChevronRight size={17} />
+                      </button>
                     </div>
                     <div className="transport">
                       <div className="transport-left">
@@ -1103,11 +1212,67 @@ function App() {
                             <Play size={21} fill="currentColor" />
                           )}
                         </button>
+                        <div
+                          className="transport-speed"
+                          aria-label="Playback speed"
+                        >
+                          <span>Speed</span>
+                          <div className="speed-options" id="speed">
+                            {[0.25, 0.5, 0.75, 1].map((n) => (
+                              <button
+                                disabled={!ready || !player.rates.includes(n)}
+                                key={n}
+                                className={speed === n ? "chosen" : ""}
+                                onClick={() => setSpeed(n)}
+                              >
+                                {n === 1 ? "1×" : `${n}×`}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                         <span className="time-display">
                           {formatTime(player.position)}{" "}
                           <span>/ {formatTime(player.duration)}</span>
                         </span>
                       </div>
+                      <label className="transport-buffer" htmlFor="buffer">
+                        <span>Buffer</span>
+                        <span>
+                          <input
+                            id="buffer"
+                            aria-label="Buffer"
+                            type="number"
+                            min="0"
+                            max="60"
+                            step="0.1"
+                            value={bufferDraft}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              setBufferDraft(value);
+                              if (
+                                value !== "" &&
+                                Number.isFinite(Number(value))
+                              )
+                                setBuffer(clamp(Number(value), 0, 60));
+                            }}
+                            onBlur={() => {
+                              const value =
+                                bufferDraft === ""
+                                  ? 0
+                                  : clamp(Number(bufferDraft), 0, 60);
+                              setBuffer(value);
+                              setBufferDraft(String(value));
+                            }}
+                          />{" "}
+                          s
+                        </span>
+                      </label>
+                      {account.bufferUnsynced && (
+                        <span className="buffer-unsynced" role="status">
+                          Buffer is available for this session but could not be
+                          saved to your account.
+                        </span>
+                      )}
                       <div className="transport-right">
                         <button
                           className={"loop-button " + (loop ? "enabled" : "")}
@@ -1141,7 +1306,22 @@ function App() {
                   >
                     <span className="status-icon">
                       {player.phase === "waiting" ? (
-                        <Music2 size={17} />
+                        <span
+                          className="gap-progress"
+                          role="progressbar"
+                          aria-label="Time until the loop restarts"
+                          aria-valuemin="0"
+                          aria-valuemax="100"
+                          aria-valuenow={Math.round(
+                            100 *
+                              (1 -
+                                player.remaining /
+                                  Math.max(gap, player.remaining, 0.001)),
+                          )}
+                          style={{
+                            "--progress": `${100 * (1 - player.remaining / Math.max(gap, player.remaining, 0.001))}%`,
+                          }}
+                        />
                       ) : (
                         <Headphones size={17} />
                       )}
@@ -1149,8 +1329,8 @@ function App() {
                     <span>
                       {player.phase === "waiting" ? (
                         <>
-                          <strong>Your turn to pick.</strong> Playing again in{" "}
-                          {Math.ceil(player.remaining)}s
+                          <strong>Your turn to pick.</strong> Playing again
+                          soon.
                         </>
                       ) : player.phase === "playing" ? (
                         <>
@@ -1236,7 +1416,6 @@ function App() {
                       <Repeat2 size={18} />
                       Make it a loop
                     </h2>
-                    <span className="step-label">A → B</span>
                   </div>
                   {selectedPhrase && (
                     <div className="selected-phrase-editor">
@@ -1260,14 +1439,14 @@ function App() {
                   )}
                   <div className="loop-times">
                     <TimeInput
-                      label="START · A"
+                      label="START"
                       value={start}
                       disabled={!canSelect}
                       onChange={(v) => changeBounds(v, end)}
                     />
                     <span className="time-dash">—</span>
                     <TimeInput
-                      label="END · B"
+                      label="END"
                       value={end}
                       disabled={!canSelect}
                       onChange={(v) => changeBounds(start, v)}
@@ -1276,27 +1455,32 @@ function App() {
                   <div className="selection-duration">
                     {(end - start).toFixed(1)} seconds of good practice
                   </div>
+                  <div className="current-position">
+                    <span>
+                      Current position: {formatTime(player.position, true)}
+                    </span>
+                    <button
+                      className="icon-button"
+                      aria-label="Copy current position"
+                      title="Copy current position"
+                      disabled={!canSelect}
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(
+                            formatTime(player.currentPosition(), true),
+                          );
+                          notify("Current position copied.");
+                        } catch {
+                          notify(
+                            "Could not copy the current position. Check clipboard permissions.",
+                          );
+                        }
+                      }}
+                    >
+                      <Copy size={15} />
+                    </button>
+                  </div>
                   <div className="setting-divider" />
-                  <div className="setting-label">
-                    <label htmlFor="speed">Playback speed</label>
-                    <span>{speed.toFixed(2).replace(/0$/, "")}×</span>
-                  </div>
-                  <div className="speed-options" id="speed">
-                    {[0.25, 0.5, 0.75, 1].map((n) => (
-                      <button
-                        disabled={!ready || !player.rates.includes(n)}
-                        key={n}
-                        className={speed === n ? "chosen" : ""}
-                        onClick={() => setSpeed(n)}
-                      >
-                        {n === 1 ? "1×" : `${n}×`}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="setting-note">
-                    <Check size={12} />
-                    Original pitch, just a little slower
-                  </p>
                   <div className="setting-divider" />
                   <div className="setting-label">
                     <label htmlFor="gap">Your turn between loops</label>

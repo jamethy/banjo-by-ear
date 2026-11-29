@@ -2,6 +2,7 @@ import { KEYS } from "../training/model.js";
 
 export const defaults = {
   speed: 0.75,
+  buffer: 0,
   gap: 3,
   focus: 0,
   volume: 0.8,
@@ -17,6 +18,7 @@ export function validPreference(key, value) {
     case "speed":
       return [0.25, 0.5, 0.75, 1].includes(value);
     case "gap":
+    case "buffer":
       return Number.isFinite(value) && value >= 0 && value <= 60;
     case "focus":
       return Number.isFinite(value) && value >= 0 && value <= 100;

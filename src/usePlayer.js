@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { loadYouTube, peaksFrom } from "./audio";
-import { clamp, loopBounds, shouldRepeat } from "./practice";
+import { bufferedBounds, clamp, loopBounds, shouldRepeat } from "./practice";
 
 export default function usePlayer(source, settings) {
   const audioRef = useRef(null),
@@ -16,6 +16,13 @@ export default function usePlayer(source, settings) {
   };
   const [position, setPosition] = useState(0),
     [duration, setDuration] = useState(24);
+  const [bufferedStart, bufferedEnd] = bufferedBounds(
+    settings.start,
+    settings.end,
+    settings.buffer || 0,
+    duration,
+  );
+  current.current = { ...settings, start: bufferedStart, end: bufferedEnd };
   const [remaining, setRemaining] = useState(0),
     [repeats, setRepeats] = useState(0);
   const [error, setError] = useState(""),
@@ -204,9 +211,11 @@ export default function usePlayer(source, settings) {
                   return;
                 }
                 setPhase("playing");
-              } else if (e.data === 2 && phaseRef.current === "playing")
+              } else if (e.data === 2 && phaseRef.current === "playing") {
+                const time = e.target.getCurrentTime?.();
+                if (Number.isFinite(time)) setPosition(time);
                 setPhase("paused");
-              else if (e.data === 0) {
+              } else if (e.data === 0) {
                 if (current.current.loop) actions.current.repeat();
                 else setPhase("paused");
               }
@@ -308,6 +317,18 @@ export default function usePlayer(source, settings) {
     setPhase("paused");
     setRemaining(0);
     rawPause();
+    const time =
+      source?.kind === "youtube"
+        ? youtube.current?.getCurrentTime?.()
+        : audioRef.current?.currentTime;
+    if (Number.isFinite(time)) setPosition(time);
+  };
+  const currentPosition = () => {
+    const time =
+      source?.kind === "youtube"
+        ? youtube.current?.getCurrentTime?.()
+        : audioRef.current?.currentTime;
+    return Number.isFinite(time) ? time : position;
   };
   const seek = (time) => {
     if (phaseRef.current === "waiting") pause();
@@ -320,7 +341,7 @@ export default function usePlayer(source, settings) {
       return;
     }
     setError("");
-    const [start, end] = loopBounds(settings.start, settings.end, duration);
+    const [start, end] = loopBounds(bufferedStart, bufferedEnd, duration);
     if (
       (settings.loop && (position < start || position >= end)) ||
       position >= duration
@@ -339,6 +360,7 @@ export default function usePlayer(source, settings) {
     error,
     peaks,
     rates,
+    currentPosition,
     toggle,
     pause,
     seek,

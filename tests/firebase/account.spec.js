@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { mockYouTube } from "../helpers/youtube.js";
+import { initializeTestEnvironment } from "@firebase/rules-unit-testing";
+import { readFile } from "node:fs/promises";
 
 async function login(page, email) {
   // The emulator's optional UI styling is hosted externally; keep tests local.
@@ -38,6 +40,43 @@ async function savePhrase(page, name) {
   await page.getByRole("button", { name: "Save phrase", exact: true }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
 }
+
+test("keeps buffer usable for a signed-in session when older rules reject it", async ({
+  page,
+}) => {
+  const rules = await readFile("firestore.rules", "utf8");
+  const oldRules = rules.replace("'speed','buffer','gap'", "'speed','gap'");
+  const environment = await initializeTestEnvironment({
+    projectId: "demo-slowfolk",
+    firestore: { rules: oldRules },
+  });
+  try {
+    await page.goto("/");
+    await login(page, "buffer-legacy@example.test");
+    const buffer = page.getByLabel("Buffer", { exact: true });
+    await buffer.fill("2.5");
+    await buffer.blur();
+    await expect(
+      page.getByText(/Buffer is available for this session/),
+    ).toBeVisible();
+    await expect(buffer).toHaveValue("2.5");
+    await page.getByRole("button", { name: "Play recording" }).click();
+    expect(
+      await page.locator("audio").evaluate((audio) => audio.currentTime),
+    ).toBeLessThan(2);
+    await page.getByRole("button", { name: "Pause playback" }).click();
+    await page.getByRole("button", { name: "0.5×", exact: true }).click();
+    await expect(buffer).toHaveValue("2.5");
+    await page.reload();
+    await expect(page.getByLabel("Buffer", { exact: true })).toHaveValue("0");
+  } finally {
+    await initializeTestEnvironment({
+      projectId: "demo-slowfolk",
+      firestore: { rules },
+    }).then((restored) => restored.cleanup());
+    await environment.cleanup();
+  }
+});
 
 test("Google popup, explicit import, cross-device sync and account isolation", async ({
   page,
@@ -298,10 +337,10 @@ test("private phrase deep links resolve after sign-in and survive refresh", asyn
   await expect(
     page.getByRole("button", { name: "Play recording", exact: true }),
   ).toBeEnabled();
-  await page.getByLabel("END · B").fill("0:20.0");
-  await page.getByLabel("END · B").press("Tab");
-  await page.getByLabel("START · A").fill("0:15.0");
-  await page.getByLabel("START · A").press("Tab");
+  await page.getByLabel("END", { exact: true }).fill("0:20.0");
+  await page.getByLabel("END", { exact: true }).press("Tab");
+  await page.getByLabel("START", { exact: true }).fill("0:15.0");
+  await page.getByLabel("START", { exact: true }).press("Tab");
   await page.getByRole("button", { name: "0.25×", exact: true }).click();
   await page.getByLabel("Pause between loops in seconds").fill("9");
   await savePhrase(page, "Signed-in loop");
@@ -318,8 +357,12 @@ test("private phrase deep links resolve after sign-in and survive refresh", asyn
     await login(other, "deep-links@example.test");
     const panel = other.getByRole("region", { name: "Phrase settings" });
     await expect(panel.getByLabel("Phrase name")).toHaveValue("Signed-in loop");
-    await expect(other.getByLabel("START · A")).toHaveValue("0:15.0");
-    await expect(other.getByLabel("END · B")).toHaveValue("0:20.0");
+    await expect(other.getByLabel("START", { exact: true })).toHaveValue(
+      "0:15.0",
+    );
+    await expect(other.getByLabel("END", { exact: true })).toHaveValue(
+      "0:20.0",
+    );
     await expect(
       other.getByRole("button", { name: "0.25×", exact: true }),
     ).toHaveClass("chosen");

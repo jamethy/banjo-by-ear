@@ -5,8 +5,14 @@ import {
   parseTime,
   formatTime,
   loopBounds,
+  bufferedBounds,
   shouldRepeat,
 } from "../src/practice.js";
+
+test("buffer extends playback without exceeding the source", () => {
+  assert.deepEqual(bufferedBounds(5, 10, 2, 20), [3, 12]);
+  assert.deepEqual(bufferedBounds(1, 19, 3, 20), [0, 20]);
+});
 
 test("accepts supported YouTube URLs and rejects unrelated hosts", () => {
   for (const url of [

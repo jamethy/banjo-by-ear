@@ -39,6 +39,9 @@ export function loopBounds(start, end, duration) {
   const a = clamp(start, 0, Math.max(0, duration - minimum));
   return [a, clamp(end, a + minimum, duration)];
 }
+export function bufferedBounds(start, end, buffer, duration) {
+  return [Math.max(0, start - buffer), Math.min(duration, end + buffer)];
+}
 export function shouldRepeat(position, end, enabled, phase) {
   return enabled && phase === "playing" && position >= end;
 }
@@ -87,7 +90,6 @@ export function readSaved() {
           )
           .map((x) => ({
             ...x,
-            speed: [0.25, 0.5, 0.75, 1].includes(x.speed) ? x.speed : 0.75,
             gap: Number.isFinite(x.gap) ? clamp(x.gap, 0, 60) : 3,
           }))
       : [];

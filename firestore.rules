@@ -8,7 +8,7 @@ service cloud.firestore {
     match /users/{uid}/loops/{id} {
       allow read, delete: if owner(uid);
       allow create, update: if owner(uid)
-        && request.resource.data.keys().hasAll(['id','name','sourceKey','kind','title','start','end','speed','gap'])
+        && request.resource.data.keys().hasAll(['id','name','sourceKey','kind','title','start','end','gap'])
         && request.resource.data.keys().hasOnly(['id','name','sourceKey','kind','videoId','title','start','end','speed','gap'])
         && request.resource.data.id == id && text(id, 128)
         && text(request.resource.data.name, 200)
@@ -20,7 +20,7 @@ service cloud.firestore {
         && range(request.resource.data.start, 0, 604800)
         && range(request.resource.data.end, 0, 604800)
         && request.resource.data.end > request.resource.data.start
-        && speed(request.resource.data.speed) && range(request.resource.data.gap, 0, 60);
+        && (!('speed' in request.resource.data) || speed(request.resource.data.speed)) && range(request.resource.data.gap, 0, 60);
     }
     match /users/{uid}/links/{id} {
       allow read, delete: if owner(uid);
@@ -46,8 +46,9 @@ service cloud.firestore {
     match /users/{uid}/settings/preferences {
       allow read, delete: if owner(uid);
       allow create, update: if owner(uid)
-        && request.resource.data.keys().hasOnly(['speed','gap','focus','volume','loop','mode','key','tempo','answerStyle','length'])
+        && request.resource.data.keys().hasOnly(['speed','buffer','gap','focus','volume','loop','mode','key','tempo','answerStyle','length'])
         && (!('speed' in request.resource.data) || speed(request.resource.data.speed))
+        && (!('buffer' in request.resource.data) || range(request.resource.data.buffer, 0, 60))
         && (!('gap' in request.resource.data) || range(request.resource.data.gap, 0, 60))
         && (!('focus' in request.resource.data) || range(request.resource.data.focus, 0, 100))
         && (!('volume' in request.resource.data) || range(request.resource.data.volume, 0, 1))

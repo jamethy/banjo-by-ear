@@ -98,10 +98,14 @@ function AccountData({ session, authError, setAuthError, children }) {
   const [pending, setPending] = useState(0);
   const [queued, setQueued] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [bufferUnsynced, setBufferUnsynced] = useState(false);
   const [retry, setRetry] = useState(0);
   const prefRef = useRef(preferences),
     updates = useRef({}),
     timer = useRef(null);
+  // Keep an optimistic buffer value if an older ruleset rejects the new field.
+  // This is session-only and is cleared when the account provider remounts.
+  const pendingBuffer = useRef(null);
   const alive = useRef(true),
     writes = useRef(new Set());
   const localRef = useRef({ loops, links, scores });
@@ -155,6 +159,9 @@ function AccountData({ session, authError, setAuthError, children }) {
               ...defaults,
               ...cleanPreferences(snapshot.data()),
               ...updates.current,
+              ...(pendingBuffer.current === null
+                ? {}
+                : { buffer: pendingBuffer.current }),
             };
             prefRef.current = next;
             setPreferences(next);
@@ -250,9 +257,35 @@ function AccountData({ session, authError, setAuthError, children }) {
     setQueued(false);
     if (!Object.keys(patch).length) return Promise.resolve();
     checkOwner();
-    return track(
-      setDoc(reference("settings", "preferences"), patch, { merge: true }),
-    );
+    const { buffer: bufferValue, ...otherPreferences } = patch;
+    const writes = [];
+    if (Object.keys(otherPreferences).length)
+      writes.push(
+        setDoc(reference("settings", "preferences"), otherPreferences, {
+          merge: true,
+        }),
+      );
+    if (bufferValue !== undefined)
+      writes.push(
+        setDoc(
+          reference("settings", "preferences"),
+          { buffer: bufferValue },
+          { merge: true },
+        ).then(
+          () => {
+            if (pendingBuffer.current === bufferValue) {
+              pendingBuffer.current = null;
+              if (alive.current) setBufferUnsynced(false);
+            }
+          },
+          (failure) => {
+            if (alive.current && pendingBuffer.current === bufferValue)
+              setBufferUnsynced(true);
+            throw failure;
+          },
+        ),
+      );
+    return track(Promise.all(writes));
   };
   const setPreference = (key, change) => {
     if (!ready || !alive.current) return;
@@ -270,6 +303,7 @@ function AccountData({ session, authError, setAuthError, children }) {
       }
       return;
     }
+    if (key === "buffer") pendingBuffer.current = value;
     updates.current[key] = value;
     setQueued(true);
     clearTimeout(timer.current);
@@ -386,6 +420,7 @@ function AccountData({ session, authError, setAuthError, children }) {
         links,
         scores,
         preferences,
+        bufferUnsynced,
         setPreference,
         available: !!auth,
         login,
